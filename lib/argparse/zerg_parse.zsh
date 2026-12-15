@@ -206,7 +206,7 @@ _zerg_store_arg_values() {  # TODO result_dict
 ###############################################################################
 #
 _zerg_process_option() {
-    warn "====Processing option '$3', index_ref=$4."
+    #warn "====Processing option '$3'."
     # Process an option that takes a value (cover nargs, actions, etc.)
     local parser_name="$1" def_name="$2" opt_name="$3" index_ref="$4"
     is_of_zerg_class ZERG_PARSER "$1" || return $?
@@ -228,19 +228,19 @@ _zerg_process_option() {
     case "$action" in
         store_true)
             _zerg_store_value $var_style $result_dict $dest 1
-            return 0 ;;
+            echo $index_ref ;;
         store_false)
             _zerg_store_value $var_style $result_dict $dest ""
-            return 0 ;;
+            echo $index_ref ;;
         store_const)
             local val=$(aa_get -q $def_name "const")
             _zerg_store_value $var_style $result_dict $dest "$val"
-            return 0 ;;
+            echo $index_ref ;;
         count)
             local val=`_zerg_get_value $var_style $result_dict $dest`
             let val="$val + 1"
             _zerg_store_value $var_style $result_dict $dest "$val"
-            return 0 ;;
+            echo $index_ref ;;
         switches)  # Special for --foo / --no-foo pairs
             local val
             if [[ "$var_style" == "assoc" ]]; then
@@ -250,10 +250,11 @@ _zerg_process_option() {
             fi
             [[ -z "$val" ]] && val=1
             _zerg_store_value $var_style $result_dict $dest "$val"
-            return 0 ;;
+            echo $index_ref ;;
 
         store|append|extend)  # These actions need argument values
-            _zerg_collectArgs $parser_name $opt_name $def_name $index_ref ;;
+            local new_index=$(_zerg_collectArgs $parser_name $opt_name $def_name $index_ref)
+            echo $new_index ;;
         *) warn "Unknown action '$action' for $opt_name."; return $ZERR_ENUM ;;
     esac
 }
@@ -323,6 +324,7 @@ _zerg_collectArgs() {
     # Array 'values' just inherits
     _zerg_check_arg_values $def_name $opt_name || return $?
     _zerg_store_arg_values $def_name $action
+    echo $index_ref
 }
 
 _zerg_check_arg_values() {
@@ -482,7 +484,7 @@ EOF
     #warn "====Parsing '$cmdline_args' ($#cmdline_args items)."
     while [[ $i -le $#cmdline_args ]]; do
         local arg="$cmdline_args[i]"
-        warn "====Parsing cmdline option #$i: '$arg'"
+        #warn "====Parsing cmdline option #$i: '$arg'"
         case "$arg" in
             --help|-h)
                 _zerg_help $parser_name
@@ -500,9 +502,10 @@ EOF
                     return $ZERR_BAD_OPTION
                 fi
                 #warn "  option '$arg', def_name '$def_name', opt_name '$opt_name'."
-                _zerg_process_option "$parser_name" "$def_name" "$opt_name" $i
-                [ $? ] || return $?
-                # Mark as provided ???
+                i=$(_zerg_process_option "$parser_name" "$def_name" "$opt_name" $i)
+                local rc=$?
+                [ $rc -eq 0 ] || return $rc
+                # Mark as provided
                 local dest=`_zerg_find_dest $def_name`
                 [[ -n "$dest" ]] && provided_dests["$dest"]=1 ;;
             -*)
@@ -521,7 +524,9 @@ EOF
 
                     # Check if this is the last option in the bundle
                     if [[ $j -eq ${#opt_string} ]]; then # Last can take values
-                        _zerg_process_option "$parser_name" "$def_name" "$short_opt" $i || return $?
+                        i=$(_zerg_process_option "$parser_name" "$def_name" "$short_opt" $i)
+                        local rc=$?
+                        [ $rc -eq 0 ] || return $rc
                     else  # Non-last options must be flags
                         _zerg_process_flag_option "$parser_name" "$matched_def" "$short_opt" || return $?
                     fi

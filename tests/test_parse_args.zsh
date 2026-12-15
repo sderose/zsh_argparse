@@ -95,7 +95,7 @@ if [ $TEST_TYPES ]; then
          "Unicode code point numbers (base 8 \ 10 \ or 16)."
     [ $ZERG_V ] && typeset -p PARSER__charSpecs
 
-    zerg_add PARSER "--category" --type str --action store --default "aardvark" \
+    zerg_add PARSER "--category" --type str --default "aardvark" \
         --choices "aardvark basilisk catoblepus dog" \
         --help "List stuff in the specified category."
     [ $ZERG_V ] && typeset -p PARSER__category

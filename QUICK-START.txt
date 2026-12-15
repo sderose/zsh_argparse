@@ -1,0 +1,148 @@
+==zerg quick start==
+
+zerg provides fairly powerful argument parsing for zsh. It supports
+minimum-unique abbreviations for option names and/or enumerated option values;
+case-ignoring; fairly extensive type-checking; and re-use of argument
+definitions. It also lets you save writing finicky while/case/shift code
+in favor of just option declarations, and can help by generating
+zsh auto-completions.
+
+===Installing it===
+
+Download from https://github.com/sderose/zsh_argparse.git/blob/master/,
+and install either via `ohmyzsh` or just
+sourcing it from your profile.
+
+
+==Using it in shell functions==
+
+You can construct each option definition separately, or if you like
+compactness, jump straight to the "compact" notion, which looks like this:
+
+```
+    someFunction() {
+        zerg_new MYPARSER -- \
+          'verbose|v:count[Give more messages]' \
+          'out:path=foo.log[Where to write results]' \
+          'quiet|q|silent:store_true[Show fewer messages]' \
+          'format:choices(json text xml yaml)[Output format]'
+        zerg_parse MYPARSER "$@"
+        ...
+        if [[ $format == "test" ]]; then
+            echo "$stuff" >$out
+            ...
+        fi
+        [ $quiet ] || echo "All done."
+        zerg_del MYPARSER
+    }
+```
+
+`zerg_new` here defines a parser named MYPARSER, that supports 4 arguments.
+`zerg_parse` applies the parser to `someFunction`'s actual received
+arguments, storing the argument values in variables named to match the
+(first) name of each defined argument. At the end, `zerg_del` cleans it all up.
+
+For each argument, the compact notation includes:
+
+    * one or more "|"-separated names
+    * what kind of argument it is, as one of
+      * a datatype such as "int", "path", and many more (the list is in \$zerg_types)
+      * an action such as "count" (see \$zerg_actions)
+      * "choices(...)", to pick one of the given tokens
+    * an optional default value (after "=")
+    * a help string (in []).
+
+A fairly wide range of types is provided, and every one has an `is_xxx` function
+to test whether a given string is legit for that type. The types includes
+various kinds on numbers, dates, strings, etc.
+Some correspond to auto-completion requirements, such as path (with options
+like -d, -e, -w, etc), pid, cmdname, locale.
+
+There are many more features for arguments, but to use them you need to
+use the non-abbreviated syntax. The "full" equivalent of the `zerg_new`
+call above is:
+
+```
+        zerg_new MYPARSER
+        zerg_add MYPARSER "verbose v" --action count --help "Give more messages"
+        zerg_add MYPARSER "out" --type path --default foo.log --help "Where to write results"
+        zerg_add MYPARSER "quiet q silent" --store_true --help "Show fewer messages"
+        zerg_add MYPARSER "format" --choices "json text xml yaml" --help "Output format"
+```
+
+Types can be given either as `--type x` or '--x', while actions
+(except `--action help`) can be given either as `--action x` or '--x'.
+One nice feature is `--action switches`,
+which lets you create a flag option (for example `--ignore-case -i`) and its
+negation (`--no-ignore-case +i`) in one step. The destination variable,
+help string, etc. are the same (so phrase the help accordingly).
+
+Additional `zerg_add` options are described in [zerg_add.md].
+
+`zerg_new` also has options, described in [zerg_new.md]. A few key ones are:
+
+* --allow-abbrev
+* --allow-abbrev-choices (applies to --choices values)
+* --description [text] (overall help text)
+* --help-file [path]
+* --help-tool [name] (display tool such as `less`, `man`, etc.)
+* --ignore-case OR --ic (and negative)
+* --ignore-case-choices OR --icc  (applies to --choices values)
+
+A parser is stored in a zsh associative array variable with the given
+name (such as "MYPARSER" in the example above). So don't use names that will
+collide, like "PATH" or "PS1".
+
+Each argument is also stored in an associate array, named
+for the parser and the argument first (or "reference") name, such as
+"MYPARSER__quiet".
+
+If you keep a parser around, you can re-use some or all of its arguments in
+other parsers, via `zerg_use` instead of `zerg_add` (note the double
+underscores, which zerg uses to separate parser names from option names):
+
+```
+    zerg_use NEWPARSER MYPARSER__quiet MYPARSER__verbose
+```
+
+A set of commonly-used options is defined by [zerg_common_args.zsh],
+as a parser named "ZERG", so you can just source that file from your profile
+to make them available. They include:
+
+zerg_add ZERG "--quiet -q --silent" --action store_true --help "Be less chatty."
+
+zerg_add ZERG "--verbose -v" --action count --help "Be more chatty."
+
+zerg_add ZERG "-ignore-case -i" --action store_true --dest no_case --help "Ignore upper/lower case distinction."
+
+zerg_add ZERG "--recursive" --action store_true --help "Traverse subdirectories."
+
+zerg_add ZERG "--dry-run" --action store_true --help "Show but don't really do changes."
+
+zerg_add ZERG "--color" --choices "always auto never" --help "Colorize output in these cases."
+
+zerg_add ZERG "--force" --action store_true --help "Overwrite if needed."
+
+zerg_add ZERG "--encoding" -type str --help "Assume this character set for input
+
+==Other features==
+
+zerg provides functions to export your parser definition to other forms:
+`zerg_to_argparse` converts to Python (and [lib/utils/zerg_types.py] provides
+Python support for zerg's additional types), while `zerg_to_zsh_case` converts to
+the common zsh while/case form, eliminating zerg dependency.
+
+Code to generate a zsh autocompletion file to match a given parser, is
+not yet available.
+
+zerg also provides many functions for manipulating zsh associative arrays by
+names. These can all be accomplished anyway in zsh (after all, the functions
+are written in zsh!), but you might find them easier to learn, remember, or
+read. For example, you can say
+
+    aa_get SOMEASSOC --default '99' maxLen
+
+One the author especially likes is `aa_export`, which can write out an assoc
+in the form of an HTML deflist or table, a Python dict, JSON object, zsh
+`typeset` form, or (the default) a 2-column sorted display appropriate for
+terminal viewing.

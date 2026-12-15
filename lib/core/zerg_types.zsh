@@ -558,7 +558,7 @@ is_complex() {
 
 is_tensor() {
     warn "====Starting is_tensor: | $1 | $2 | $3 | $4 |"
-    local quiet shape
+    local quiet shape group="()" sep=""
     while [[ "$1" == -* ]]; do case "$1" in
         (${~HELP_OPTION_EXPR}) cat <<'EOF'
 Usage: is_tensor [options] [data]
@@ -568,16 +568,24 @@ Usage: is_tensor [options] [data]
     The parentheses must balance, but sizes are only checked
     if the --shape option is specified.
 Options:
+    --group "()": Choose what characters are used to group dimensions within
+the tensor. It should be one of "()", "[]", "{}", "" (for none),
+which will try to accommodate any of those.
+    --sep ",": Choose what character goes after each group. It should
+typically be one of ",", ";", or "" (for none).
     --shape "...": One or more spaced tokens, each a positive integer or "*".
-Note: The --shape option is experimental. At each ")" found in the value, it
-    checks whether the number of floats seen in the ending () group was the same
-    as the value the option gave for that level of nested (), and complains
+
+Note: The options are still experimental. At each group-close found, code
+    checks whether the number of floats seen in the closing group was the same
+    as the value the --shape option gave for that level, and complains
     if it is not. If the option gave "*", any size is accepted. For example:
         --shape "* 2"
     would complain at the close parenthesis after "9" in:
         "( ( 1 2 ) ( 3 4 ) ( 5 6 ) ( 7 8 9 )  (10 11) )
 EOF
             return ;;
+        --group) shift; group="$1" ;;
+        --sep) shift; sep="$1" ;;
         --shape) shift; shape="$1" ;;
         -q|--quiet) quiet='-q' ;;
         --) shift; break ;;
@@ -587,6 +595,17 @@ EOF
       shift
     done
 
+    typeset -A groupValues=( "()"=1 "[]"=2 "{}"=3 )
+    if [[ "$group" != "" ]] && ! aa_has groupValues "$group"; then
+        warn "Bad value '$group' for --group option."
+        return $ZERR_ENUM
+    fi
+    local OPEN=$group[1] CLOSE=$group[2]
+
+    if [[ $#sep -gt 1 ]] || [[ "$sep" =~ ([[:alnum:]]) ]]; then
+        warn "Bad value '$sep' for --sep option."
+        return $ZERR_ENUM
+    fi
     #quiet=""
     local -a dims
     if [ -n "$shape" ]; then
@@ -599,20 +618,26 @@ EOF
             return $ZERR_NOT_OF_TYPE
         done
     fi
-
     req_argc 1 1 $# || return $ZERR_ARGC
-    local padded="$1:gs/(/ ( /"
-    padded="$padded:gs/)/ ) /"
+
+    # Insert space around delimiters, then tokenize the easy way
+    local padded=$1
+    [ -n "$OPEN" ] && padded="${padded:gs/$OPEN/ $OPEN /}"
+    [ -n "$CLOSE" ] && padded="${padded:gs/$CLOSE/ $CLOSE /}"
+    [ -n "$sep" ] && padded="${padded:gs/$sep/ $sep /}"
     # Don't use (${(z)padded}) b/c parens.
     local -a items=(${(s: :)padded})
+
+    # Rig for --shape checking
     local -a actuals=(0)
     local -i n=$#items
     for (( i=1; i<=$#dims; i++ )); do
         actuals[$i]=0
     done
     #print "Shape: $shape. #dims $#dims. Data|$#items|: $items."
-    if [[ $items[1] != '(' ]] || [[ $items[-1] != ')' ]]; then
-        [ $quiet ] || warn "Tensor not parenthesized: '$padded'."
+
+    if [[ $items[1] != $OPEN ]] || [[ $items[-1] != $CLOSE ]]; then
+        [ $quiet ] || warn "Tensor not grouped: '$padded'."
         return $ZERR_NOT_OF_TYPE
     fi
 
@@ -621,14 +646,16 @@ EOF
         local tok=$items[$i]
         #echo "    TOKEN $i: '$tok'  (actuals: $actuals). and via typeset:"
         #typeset -p items
-        if [[ $tok == "(" ]]; then
+        if [[ $tok == $sep ]]; then
+            continue
+        elif [[ $tok == $OPEN ]]; then
             depth=$(($depth + 1))
             actuals[$depth]=0
             if [[ $#dims -gt 0 ]] && [[ $depth -gt $#dims ]]; then
                 [ $quiet ] || warn "Nesting deeper than shape at token $i of tensor."
                 return $ZERR_NOT_OF_TYPE
             fi
-        elif [[ $tok == ")" ]]; then
+        elif [[ $tok == $CLOSE ]]; then
             if [[ $#dims -gt 0 ]] && [[ $dims[$depth] != "*" ]]; then
                 if [[ $actuals[$depth] -ne $dims[$depth] ]]; then
                     [ $quiet ] || warn "Level $depth group is length $actuals[$depth], not $dims[$depth] at token $i of tensor."
@@ -637,10 +664,10 @@ EOF
             fi
             depth=$(($depth - 1))
             if [[ $depth -lt 0 ]]; then
-                [ $quiet ] || warn "Extra ')' at token $i of tensor."
+                [ $quiet ] || warn "Extra '$CLOSE' at token $i of tensor."
                 return $ZERR_NOT_OF_TYPE
             elif [[ $depth -eq 0 && $i -lt $#items ]]; then
-                [ $quiet ] || warn "Tokens outside after balancing ')' at token $i of tensor."
+                [ $quiet ] || warn "Tokens outside after balancing '$CLOSE' at token $i of tensor."
                 return $ZERR_NOT_OF_TYPE
             fi
             [[ $depth -gt 0 ]] && actuals[$depth]=$(($actuals[$depth]+1))
@@ -648,7 +675,7 @@ EOF
         elif is_float $tok; then
             n_floats+=1
             if [[ $depth -eq 0 ]]; then
-                [ $quiet ] || warn "Value outside all () at token $i of tensor."
+                [ $quiet ] || warn "Value outside groups at token $i of tensor."
                 return $ZERR_NOT_OF_TYPE
             fi
             if [[ $#dims -gt 0 ]] && [[ $depth -lt $#dims ]]; then
@@ -657,17 +684,17 @@ EOF
             fi
             actuals[$depth]=$(($actuals[$depth]+1))
         else
-            [ $quiet ] || warn "Unrecognized token '$tok' in tensor."
+            [ $quiet ] || warn "Unrecognized '$tok' at token $i of tensor."
             return $ZERR_NOT_OF_TYPE
         fi
     done
 
     if [[ $depth -ne 0 ]]; then
-        [ $quiet ] || warn "Imbalanced parentheses in tensor."
+        [ $quiet ] || warn "Imbalanced $OPEN/$CLOSE in tensor."
         return $ZERR_NOT_OF_TYPE
     fi
     if [[ $n_floats -eq 0 ]]; then
-        [ $quiet ] || warn "No numeric data in tensor."
+        [ $quiet ] || warn "No numbers in tensor."
         return $ZERR_NOT_OF_TYPE
     fi
 }

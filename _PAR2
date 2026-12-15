@@ -1,0 +1,10 @@
+#compdef PAR2
+
+_comp_PAR2() {
+  local -a args
+  args=(
+  )
+  _arguments -s -S $args
+}
+
+_comp_PAR2 "$@"

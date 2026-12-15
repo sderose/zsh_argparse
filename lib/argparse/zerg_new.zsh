@@ -389,15 +389,15 @@ _zerg_def_to_case() {
         fi
     done
     case_expr=$case_expr[2,-1]
-    _gen_case "$def_name" "$case_expr" "$dest" "$action" "$fold"
+    _generate_case "$def_name" "$case_expr" "$dest" "$action" "$fold"
 
     if [[ "$action" == "negatable" ]]; then
         local neg_case_expr=$case_expr:gs/\|--/\|--no-/
-        _gen_case "$def_name" "$neg_case_expr" "$dest" "$action" "$fold"
+        _generate_case "$def_name" "$neg_case_expr" "$dest" "$action" "$fold"
     fi
 }
 
-_gen_case() {
+_generate_case() {
     # Print one case expression and action.
     local def_name=$1 case_expr=$2 dest=$3 action=$4 fold=$5
 
@@ -467,6 +467,7 @@ _generate_abbrevs() {
     # Generate all non-ambiguous abbreviations for one alias of an option,
     # as a "|"-separated string.
     # Stops when abbreviation would collide with another option.
+    # Also factors out the --xx, since you have to have that much.
     local parser_name="$1" opt="$2"
     is_of_zerg_class ZERG_PARSER "$parser_name" || return $?
     if [[ "$opt" != --* ]]; then

@@ -18,7 +18,8 @@ Now it is.
 ===Usage Example===
 
 1: Install zerg via ohmyzsh, or manually. For example (say, from your [.zshrc]
-or similar file), do (see [zerg_setup.md] for details).
+or similar file), do (see [zerg_setup.md] for details). zerg is
+available at [https://github.com/sderose/zsh_argparse].
 
 ```
     source 'zerg_plugin.zsh'
@@ -81,7 +82,7 @@ Names and aliases don't include the leading hyphen (for single-character names)
 or hyphens (for longer names). For example:
 
 ```
-    parser_new MYPARSER -- \
+    zerg_new MYPARSER -- \
       'max:int=10[Stop after this many errors]' \
       'out:path=foo.log[Where to write results]' \
       'quiet|q:store_true[Show fewer messages]' \
